@@ -514,10 +514,11 @@ document.querySelectorAll('[data-lang="tr"]').forEach(function(el){ el.style.dis
 </script>
 
 <!-- EDITABLE FAB -->
-<div id="fab-container" contenteditable="false" style="position: fixed; bottom: 24px; right: 24px; z-index: 10000; display: flex; gap: 10px; align-items: center;">
-  <button id="undo-btn" style="display: none; padding: 10px 16px; background: #f57c00; color: white; border: none; border-radius: 50px; font-size: 14px; font-weight: bold; font-family: Arial, sans-serif; cursor: pointer; box-shadow: 0 4px 10px rgba(0,0,0,0.2); transition: transform 0.1s;">↩ <span data-lang="en">Undo</span><span data-lang="zh">撤销</span><span data-lang="tr">Geri</span></button>
-  <button id="save-btn" style="display: none; padding: 10px 16px; background: #009900; color: white; border: none; border-radius: 50px; font-size: 14px; font-weight: bold; font-family: Arial, sans-serif; cursor: pointer; box-shadow: 0 4px 10px rgba(0,0,0,0.2); transition: transform 0.1s;">💾 <span data-lang="en">Save</span><span data-lang="zh">保存</span><span data-lang="tr">Kaydet</span></button>
-  <button id="edit-btn" style="padding: 12px 20px; background: #2a4cd0; color: white; border: none; border-radius: 50px; font-size: 14px; font-weight: bold; font-family: Arial, sans-serif; cursor: pointer; box-shadow: 0 4px 10px rgba(0,0,0,0.3); transition: background 0.2s;">
+<div id="fab-container" contenteditable="false" style="position: fixed; bottom: 24px; right: 24px; z-index: 10000; display: flex; gap: 6px; align-items: center;">
+  <button id="undo-btn" style="display: none; padding: 7px 12px; background: #f57c00; color: white; border: none; border-radius: 50px; font-size: 12px; font-weight: bold; font-family: Arial, sans-serif; cursor: pointer; box-shadow: 0 3px 8px rgba(0,0,0,0.2); transition: transform 0.1s;">↩ <span data-lang="en">Undo</span><span data-lang="zh">撤销</span><span data-lang="tr">Geri</span></button>
+  <button id="save-btn" style="display: none; padding: 7px 12px; background: #009900; color: white; border: none; border-radius: 50px; font-size: 12px; font-weight: bold; font-family: Arial, sans-serif; cursor: pointer; box-shadow: 0 3px 8px rgba(0,0,0,0.2); transition: transform 0.1s;">💾 <span data-lang="en">Save</span><span data-lang="zh">保存</span><span data-lang="tr">Kaydet</span></button>
+  <button id="download-btn" style="display: none; padding: 7px 12px; background: #007acc; color: white; border: none; border-radius: 50px; font-size: 12px; font-weight: bold; font-family: Arial, sans-serif; cursor: pointer; box-shadow: 0 3px 8px rgba(0,0,0,0.2); transition: transform 0.1s;">📥 <span data-lang="en">Download</span><span data-lang="zh">下载</span><span data-lang="tr">İndir</span></button>
+  <button id="edit-btn" style="padding: 9px 16px; background: #2a4cd0; color: white; border: none; border-radius: 50px; font-size: 12px; font-weight: bold; font-family: Arial, sans-serif; cursor: pointer; box-shadow: 0 3px 10px rgba(0,0,0,0.3); transition: background 0.2s;">
     <span class="btn-state-edit">✏️ <span data-lang="en">Edit</span><span data-lang="zh">编辑</span><span data-lang="tr">Düzenle</span></span>
     <span class="btn-state-close" style="display:none;">❌ <span data-lang="en">Close</span><span data-lang="zh">关闭</span><span data-lang="tr">Kapat</span></span>
   </button>
@@ -525,138 +526,216 @@ document.querySelectorAll('[data-lang="tr"]').forEach(function(el){ el.style.dis
 
 <script>
 document.addEventListener('DOMContentLoaded', () => {
+  const STORAGE_KEY = 'week25_saved_content';
   const editBtn = document.getElementById('edit-btn');
   const saveBtn = document.getElementById('save-btn');
   const undoBtn = document.getElementById('undo-btn');
+  const downloadBtn = document.getElementById('download-btn');
   const fabContainer = document.getElementById('fab-container');
-  const modelTable = document.getElementById('model-status-matrix');
-  const detailedTable = document.getElementById('detailed-test-table');
 
   let isEditing = false;
+  let undoStack = [];
+
+  // --- RESTORE saved content from localStorage on page load ---
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved) {
+      // We saved only the main content area (inside the outer table's second row td)
+      const mainContent = document.querySelector('body > table:nth-of-type(2) + table');
+      // Actually, save/restore the entire body innerHTML (excluding fab & scripts)
+      // Better approach: save a marker area
+      // Simplest robust approach: save entire body innerHTML
+      document.body.innerHTML = saved;
+    }
+  } catch(e) { /* localStorage not available */ }
+
+  // Re-grab references after potential innerHTML replacement
+  const editBtn2 = document.getElementById('edit-btn');
+  const saveBtn2 = document.getElementById('save-btn');
+  const undoBtn2 = document.getElementById('undo-btn');
+  const downloadBtn2 = document.getElementById('download-btn');
+  const fabContainer2 = document.getElementById('fab-container');
+
+  const eb = editBtn2 || editBtn;
+  const sb = saveBtn2 || saveBtn;
+  const ub = undoBtn2 || undoBtn;
+  const db = downloadBtn2 || downloadBtn;
+  const fc = fabContainer2 || fabContainer;
+
+  function getLang() {
+    return document.documentElement.lang === 'zh-CN' ? 'zh' : (document.documentElement.lang === 'tr' ? 'tr' : 'en');
+  }
 
   function showToast(msgKey) {
     const translations = {
-      'edit-opened': { en: 'Editable mode opened', zh: '编辑模式已开启', tr: 'Editable modu açıldı' },
-      'edit-closed': { en: 'Editable mode closed', zh: '编辑模式已关闭', tr: 'Editable modu kapatıldı' },
-      'saved': { en: 'Saved (Downloading...)', zh: '已保存（正在下载...）', tr: 'Kaydedildi (İndiriliyor...)' }
+      'edit-opened': { en: 'Edit mode opened', zh: '编辑模式已开启', tr: 'Düzenleme modu açıldı' },
+      'edit-closed': { en: 'Edit mode closed', zh: '编辑模式已关闭', tr: 'Düzenleme modu kapatıldı' },
+      'saved': { en: 'Changes saved!', zh: '更改已保存！', tr: 'Değişiklikler kaydedildi!' },
+      'downloaded': { en: 'Downloaded!', zh: '已下载！', tr: 'İndirildi!' },
+      'undo': { en: 'Undone!', zh: '已撤销！', tr: 'Geri alındı!' },
+      'no-undo': { en: 'Nothing to undo', zh: '没有可撤销的操作', tr: 'Geri alınacak bir şey yok' }
     };
-    const lang = document.documentElement.lang === 'zh-CN' ? 'zh' : (document.documentElement.lang === 'tr' ? 'tr' : 'en');
-    const message = translations[msgKey][lang] || translations[msgKey]['en'];
+    const lang = getLang();
+    const message = (translations[msgKey] && translations[msgKey][lang]) || msgKey;
 
     const toast = document.createElement('div');
     toast.textContent = message;
-    toast.style.cssText = 'position: fixed; bottom: 80px; right: 24px; background: rgba(0,0,0,0.8); color: white; padding: 10px 20px; border-radius: 8px; z-index: 10000; opacity: 0; transition: opacity 0.3s; font-family: Arial, sans-serif; font-size: 14px; pointer-events: none; box-shadow: 0 4px 6px rgba(0,0,0,0.1);';
+    toast.style.cssText = 'position:fixed;bottom:80px;right:24px;background:rgba(0,0,0,0.85);color:white;padding:10px 20px;border-radius:8px;z-index:10001;opacity:0;transition:opacity 0.3s;font-family:Arial,sans-serif;font-size:13px;pointer-events:none;box-shadow:0 4px 6px rgba(0,0,0,0.15);';
     document.body.appendChild(toast);
-    setTimeout(() => toast.style.opacity = '1', 10);
+    requestAnimationFrame(() => { toast.style.opacity = '1'; });
     setTimeout(() => {
       toast.style.opacity = '0';
-      setTimeout(() => toast.remove(), 300);
-    }, 2000);
+      setTimeout(() => { if (toast.parentNode) toast.parentNode.removeChild(toast); }, 300);
+    }, 1800);
   }
 
   // Initialize language display for FAB buttons
-  const currentLang = document.documentElement.lang === 'zh-CN' ? 'zh' : (document.documentElement.lang === 'tr' ? 'tr' : 'en');
-  ['en','zh','tr'].forEach(function(l) {
-    fabContainer.querySelectorAll('[data-lang="' + l + '"]').forEach(function(el) {
-      el.style.display = (l === currentLang) ? 'inline' : 'none';
+  function updateFabLang() {
+    const lang = getLang();
+    ['en','zh','tr'].forEach(function(l) {
+      fc.querySelectorAll('[data-lang="' + l + '"]').forEach(function(el) {
+        el.style.display = (l === lang) ? 'inline' : 'none';
+      });
     });
-  });
+  }
+  updateFabLang();
 
-  editBtn.addEventListener('click', () => {
+  // Take a snapshot for undo
+  function takeSnapshot() {
+    undoStack.push(document.body.innerHTML);
+    // Limit stack to 50 entries
+    if (undoStack.length > 50) undoStack.shift();
+  }
+
+  // --- EDIT BUTTON ---
+  eb.addEventListener('click', () => {
     isEditing = !isEditing;
-    const editState = editBtn.querySelector('.btn-state-edit');
-    const closeState = editBtn.querySelector('.btn-state-close');
-    
+    const editState = eb.querySelector('.btn-state-edit');
+    const closeState = eb.querySelector('.btn-state-close');
+
     if (isEditing) {
+      // Take initial snapshot before any edits
+      takeSnapshot();
+
       document.body.contentEditable = "true";
-      fabContainer.contentEditable = "false";
-      
+      fc.contentEditable = "false";
+
       const langSwitcher = document.querySelector('.lang-switcher');
       if (langSwitcher) langSwitcher.contentEditable = "false";
-      
-      document.body.style.outline = "none"; // Remove global focus outline
+
+      document.body.style.outline = "none";
 
       if (editState) editState.style.display = 'none';
       if (closeState) closeState.style.display = 'inline';
-      editBtn.style.background = '#d32f2f';
-      saveBtn.style.display = 'inline-block';
-      undoBtn.style.display = 'inline-block';
+      eb.style.background = '#d32f2f';
+      sb.style.display = 'inline-block';
+      ub.style.display = 'inline-block';
+      db.style.display = 'inline-block';
       showToast('edit-opened');
     } else {
       document.body.contentEditable = "false";
       if (editState) editState.style.display = 'inline';
       if (closeState) closeState.style.display = 'none';
-      editBtn.style.background = '#2a4cd0';
-      saveBtn.style.display = 'none';
-      undoBtn.style.display = 'none';
+      eb.style.background = '#2a4cd0';
+      sb.style.display = 'none';
+      ub.style.display = 'none';
+      db.style.display = 'none';
       showToast('edit-closed');
     }
   });
 
-  undoBtn.addEventListener('click', () => {
-    document.execCommand('undo');
-    // Provide slight visual feedback
-    undoBtn.style.transform = 'scale(0.95)';
-    setTimeout(() => undoBtn.style.transform = 'scale(1)', 100);
-  });
-  
-  saveBtn.addEventListener('mousedown', () => {
-    saveBtn.style.transform = 'scale(0.95)';
-  });
-  
-  saveBtn.addEventListener('mouseup', () => {
-    saveBtn.style.transform = 'scale(1)';
-  });
-
-  saveBtn.addEventListener('click', () => {
-    // Clone document to save without breaking live undo stack
-    const clonedDoc = document.documentElement.cloneNode(true);
-    
-    clonedDoc.querySelector('body').removeAttribute('contenteditable');
-    const fab = clonedDoc.querySelector('#fab-container');
-    if (fab) fab.removeAttribute('contenteditable');
-    
-    const mTable = clonedDoc.querySelector('#model-status-matrix');
-    if (mTable) mTable.removeAttribute('contenteditable');
-    
-    const dTable = clonedDoc.querySelector('#detailed-test-table');
-    if (dTable) dTable.removeAttribute('contenteditable');
-    
-    const langSwitch = clonedDoc.querySelector('.lang-switcher');
-    if (langSwitch) langSwitch.removeAttribute('contenteditable');
-
-    const cEditBtn = clonedDoc.querySelector('#edit-btn');
-    if (cEditBtn) {
-      const cEditState = cEditBtn.querySelector('.btn-state-edit');
-      const cCloseState = cEditBtn.querySelector('.btn-state-close');
-      if (cEditState) cEditState.style.display = 'inline';
-      if (cCloseState) cCloseState.style.display = 'none';
-      cEditBtn.style.background = '#2a4cd0';
+  // --- UNDO BUTTON ---
+  ub.addEventListener('click', () => {
+    if (undoStack.length > 0) {
+      const prev = undoStack.pop();
+      document.body.innerHTML = prev;
+      // After restoring, we need to re-bind since innerHTML was replaced
+      // But we can't easily re-bind. So use a simpler approach:
+      // Just reload with the restored content saved to localStorage
+      try { localStorage.setItem(STORAGE_KEY, prev); } catch(e) {}
+      location.reload();
+    } else {
+      showToast('no-undo');
     }
-    const cSaveBtn = clonedDoc.querySelector('#save-btn');
-    if (cSaveBtn) cSaveBtn.style.display = 'none';
-    const cUndoBtn = clonedDoc.querySelector('#undo-btn');
-    if (cUndoBtn) cUndoBtn.style.display = 'none';
-
-    // Remove any toast messages from cloned doc
-    const toasts = clonedDoc.querySelectorAll('div');
-    toasts.forEach(t => {
-      if(t.style.zIndex === '10000' && t.id !== 'fab-container') {
-        t.remove();
-      }
-    });
-
-    let htmlContent = "<!DOCTYPE html>\n" + clonedDoc.outerHTML;
-    const blob = new Blob([htmlContent], { type: "text/html;charset=utf-8" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = "WEEK25_updated.html";
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    
-    showToast('saved');
+    ub.style.transform = 'scale(0.95)';
+    setTimeout(() => { ub.style.transform = 'scale(1)'; }, 100);
   });
+
+  // --- SAVE BUTTON (persist to localStorage) ---
+  sb.addEventListener('click', () => {
+    try {
+      // Take snapshot before save so we can undo the save too
+      takeSnapshot();
+      localStorage.setItem(STORAGE_KEY, document.body.innerHTML);
+      showToast('saved');
+    } catch (e) {
+      alert("Kaydetme hatası: " + e.message);
+    }
+    sb.style.transform = 'scale(0.95)';
+    setTimeout(() => { sb.style.transform = 'scale(1)'; }, 100);
+  });
+
+  // --- DOWNLOAD BUTTON (export as HTML file) ---
+  db.addEventListener('click', () => {
+    try {
+      const clonedDoc = document.documentElement.cloneNode(true);
+
+      const cBody = clonedDoc.querySelector('body');
+      if (cBody) cBody.removeAttribute('contenteditable');
+
+      // Reset FAB state in clone
+      const cFab = clonedDoc.querySelector('#fab-container');
+      if (cFab) cFab.removeAttribute('contenteditable');
+
+      const cEditBtn = clonedDoc.querySelector('#edit-btn');
+      if (cEditBtn) {
+        const es = cEditBtn.querySelector('.btn-state-edit');
+        const cs = cEditBtn.querySelector('.btn-state-close');
+        if (es) es.style.display = 'inline';
+        if (cs) cs.style.display = 'none';
+        cEditBtn.style.background = '#2a4cd0';
+      }
+      ['#save-btn','#undo-btn','#download-btn'].forEach(sel => {
+        const b = clonedDoc.querySelector(sel);
+        if (b) b.style.display = 'none';
+      });
+
+      const cLang = clonedDoc.querySelector('.lang-switcher');
+      if (cLang) cLang.removeAttribute('contenteditable');
+
+      // Remove toast divs
+      if (cBody) {
+        Array.from(cBody.querySelectorAll('div')).forEach(d => {
+          if (d.style && d.style.zIndex === '10001' && d.id !== 'fab-container') d.remove();
+        });
+      }
+
+      const htmlContent = "<!DOCTYPE html>\n" + clonedDoc.outerHTML;
+      const blob = new Blob([htmlContent], { type: "text/html;charset=utf-8" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "WEEK25_updated.html";
+      a.style.display = "none";
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => {
+        URL.revokeObjectURL(a.href);
+        if (a.parentNode) a.parentNode.removeChild(a);
+      }, 100);
+      showToast('downloaded');
+    } catch (e) {
+      alert("İndirme hatası: " + e.message);
+    }
+    db.style.transform = 'scale(0.95)';
+    setTimeout(() => { db.style.transform = 'scale(1)'; }, 100);
+  });
+
+  // Update FAB language when setLang is called
+  const origSetLang = window.setLang;
+  window.setLang = function(lang) {
+    origSetLang(lang);
+    updateFabLang();
+  };
 });
 </script>
 </body>
