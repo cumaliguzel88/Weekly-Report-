@@ -676,8 +676,15 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   // --- DOWNLOAD BUTTON (export as HTML file) ---
-  db.addEventListener('click', () => {
+  db.addEventListener('click', function(evt) {
+    evt.preventDefault();
+    evt.stopPropagation();
+    
     try {
+      // Temporarily disable editing so the <a> click works as a real link click
+      const wasEditing = document.body.contentEditable === 'true';
+      if (wasEditing) document.body.contentEditable = 'false';
+
       const clonedDoc = document.documentElement.cloneNode(true);
 
       const cBody = clonedDoc.querySelector('body');
@@ -695,7 +702,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (cs) cs.style.display = 'none';
         cEditBtn.style.background = '#2a4cd0';
       }
-      ['#save-btn','#undo-btn','#download-btn'].forEach(sel => {
+      ['#save-btn','#undo-btn','#download-btn'].forEach(function(sel) {
         const b = clonedDoc.querySelector(sel);
         if (b) b.style.display = 'none';
       });
@@ -703,31 +710,48 @@ document.addEventListener('DOMContentLoaded', () => {
       const cLang = clonedDoc.querySelector('.lang-switcher');
       if (cLang) cLang.removeAttribute('contenteditable');
 
-      // Remove toast divs
+      // Remove toast divs from clone
       if (cBody) {
-        Array.from(cBody.querySelectorAll('div')).forEach(d => {
-          if (d.style && d.style.zIndex === '10001' && d.id !== 'fab-container') d.remove();
+        Array.from(cBody.querySelectorAll('div')).forEach(function(d) {
+          if (d.style && (d.style.zIndex === '10001' || d.style.zIndex === '10000') && d.id !== 'fab-container') d.remove();
         });
       }
 
-      const htmlContent = "<!DOCTYPE html>\n" + clonedDoc.outerHTML;
-      const blob = new Blob([htmlContent], { type: "text/html;charset=utf-8" });
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = "WEEK25_updated.html";
-      a.style.display = "none";
-      document.body.appendChild(a);
-      a.click();
-      setTimeout(() => {
-        URL.revokeObjectURL(a.href);
-        if (a.parentNode) a.parentNode.removeChild(a);
-      }, 100);
+      var htmlContent = "<!DOCTYPE html>\n" + clonedDoc.outerHTML;
+      
+      // Create download link outside of contentEditable context
+      var a = document.createElement('a');
+      a.style.cssText = 'position:fixed;top:-9999px;left:-9999px;opacity:0;pointer-events:none;';
+      a.download = 'WEEK25_updated.html';
+      
+      // Try Blob URL first, fall back to data URI
+      try {
+        var blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
+        a.href = URL.createObjectURL(blob);
+      } catch (blobErr) {
+        a.href = 'data:text/html;charset=utf-8,' + encodeURIComponent(htmlContent);
+      }
+      
+      // Append to fab-container (not contentEditable) instead of body
+      fc.appendChild(a);
+      
+      // Use setTimeout to ensure the click fires outside current event loop
+      setTimeout(function() {
+        a.click();
+        setTimeout(function() {
+          try { URL.revokeObjectURL(a.href); } catch(e) {}
+          if (a.parentNode) a.parentNode.removeChild(a);
+          // Restore editing mode
+          if (wasEditing) document.body.contentEditable = 'true';
+        }, 200);
+      }, 50);
+      
       showToast('downloaded');
     } catch (e) {
-      alert("İndirme hatası: " + e.message);
+      alert('İndirme hatası: ' + e.message);
+      // Restore editing mode on error too
+      document.body.contentEditable = 'true';
     }
-    db.style.transform = 'scale(0.95)';
-    setTimeout(() => { db.style.transform = 'scale(1)'; }, 100);
   });
 
   // Update FAB language when setLang is called
