@@ -596,6 +596,29 @@ document.addEventListener('DOMContentLoaded', () => {
 
   window.updateFabLang = updateFabLang;
 
+  // Sync edits across language spans
+  function syncSiblingLangs() {
+    const selection = window.getSelection();
+    if (!selection.rangeCount) return;
+    const node = selection.anchorNode;
+    if (!node) return;
+    
+    let langSpan = node.nodeType === 3 ? node.parentNode.closest('[data-lang]') : node.closest('[data-lang]');
+    if (langSpan) {
+      const parent = langSpan.parentNode;
+      const content = langSpan.innerHTML;
+      const siblings = parent.querySelectorAll('[data-lang]');
+      siblings.forEach(s => {
+        if (s !== langSpan && s.parentNode === parent) {
+          s.innerHTML = content;
+        }
+      });
+    }
+  }
+
+  if (modelTable) modelTable.addEventListener('input', syncSiblingLangs);
+  if (detailedTable) detailedTable.addEventListener('input', syncSiblingLangs);
+
   // Take a snapshot for undo
   function takeSnapshot() {
     undoStack.push({
