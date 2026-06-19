@@ -504,9 +504,16 @@ function setLang(lang) {
       el.style.display = (l === lang) ? 'inline' : 'none';
     });
   });
-  document.querySelectorAll('.lang-btn').forEach(function(btn) { btn.classList.remove('active'); });
-  event.target.classList.add('active');
+  document.querySelectorAll('.lang-btn').forEach(function(btn) {
+    btn.classList.remove('active');
+    if (btn.getAttribute('onclick') === "setLang('" + lang + "')") {
+      btn.classList.add('active');
+    }
+  });
   document.documentElement.lang = lang === 'zh' ? 'zh-CN' : lang;
+  if (typeof window.updateFabLang === 'function') {
+    window.updateFabLang();
+  }
 }
 document.querySelectorAll('[data-lang="en"]').forEach(function(el){ el.style.display='inline'; });
 document.querySelectorAll('[data-lang="zh"]').forEach(function(el){ el.style.display='none'; });
@@ -526,41 +533,28 @@ document.querySelectorAll('[data-lang="tr"]').forEach(function(el){ el.style.dis
 
 <script>
 document.addEventListener('DOMContentLoaded', () => {
-  const STORAGE_KEY = 'week25_saved_content';
-  const editBtn = document.getElementById('edit-btn');
-  const saveBtn = document.getElementById('save-btn');
-  const undoBtn = document.getElementById('undo-btn');
-  const downloadBtn = document.getElementById('download-btn');
-  const fabContainer = document.getElementById('fab-container');
+  const STORAGE_KEY_MODEL = 'week25_model_table';
+  const STORAGE_KEY_DETAIL = 'week25_detail_table';
+  
+  const eb = document.getElementById('edit-btn');
+  const sb = document.getElementById('save-btn');
+  const ub = document.getElementById('undo-btn');
+  const db = document.getElementById('download-btn');
+  const fc = document.getElementById('fab-container');
+
+  const modelTable = document.getElementById('model-status-matrix');
+  const detailedTable = document.getElementById('detailed-test-table');
 
   let isEditing = false;
   let undoStack = [];
 
   // --- RESTORE saved content from localStorage on page load ---
   try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved) {
-      // We saved only the main content area (inside the outer table's second row td)
-      const mainContent = document.querySelector('body > table:nth-of-type(2) + table');
-      // Actually, save/restore the entire body innerHTML (excluding fab & scripts)
-      // Better approach: save a marker area
-      // Simplest robust approach: save entire body innerHTML
-      document.body.innerHTML = saved;
-    }
+    const mSaved = localStorage.getItem(STORAGE_KEY_MODEL);
+    const dSaved = localStorage.getItem(STORAGE_KEY_DETAIL);
+    if (mSaved && modelTable) modelTable.innerHTML = mSaved;
+    if (dSaved && detailedTable) detailedTable.innerHTML = dSaved;
   } catch(e) { /* localStorage not available */ }
-
-  // Re-grab references after potential innerHTML replacement
-  const editBtn2 = document.getElementById('edit-btn');
-  const saveBtn2 = document.getElementById('save-btn');
-  const undoBtn2 = document.getElementById('undo-btn');
-  const downloadBtn2 = document.getElementById('download-btn');
-  const fabContainer2 = document.getElementById('fab-container');
-
-  const eb = editBtn2 || editBtn;
-  const sb = saveBtn2 || saveBtn;
-  const ub = undoBtn2 || undoBtn;
-  const db = downloadBtn2 || downloadBtn;
-  const fc = fabContainer2 || fabContainer;
 
   function getLang() {
     return document.documentElement.lang === 'zh-CN' ? 'zh' : (document.documentElement.lang === 'tr' ? 'tr' : 'en');
@@ -600,10 +594,14 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   updateFabLang();
 
+  window.updateFabLang = updateFabLang;
+
   // Take a snapshot for undo
   function takeSnapshot() {
-    undoStack.push(document.body.innerHTML);
-    // Limit stack to 50 entries
+    undoStack.push({
+      model: modelTable ? modelTable.innerHTML : '',
+      detail: detailedTable ? detailedTable.innerHTML : ''
+    });
     if (undoStack.length > 50) undoStack.shift();
   }
 
@@ -614,16 +612,13 @@ document.addEventListener('DOMContentLoaded', () => {
     const closeState = eb.querySelector('.btn-state-close');
 
     if (isEditing) {
-      // Take initial snapshot before any edits
       takeSnapshot();
 
-      document.body.contentEditable = "true";
-      fc.contentEditable = "false";
+      if (modelTable) modelTable.contentEditable = "true";
+      if (detailedTable) detailedTable.contentEditable = "true";
 
-      const langSwitcher = document.querySelector('.lang-switcher');
-      if (langSwitcher) langSwitcher.contentEditable = "false";
-
-      document.body.style.outline = "none";
+      if (modelTable) modelTable.style.outline = "none";
+      if (detailedTable) detailedTable.style.outline = "none";
 
       if (editState) editState.style.display = 'none';
       if (closeState) closeState.style.display = 'inline';
@@ -633,7 +628,9 @@ document.addEventListener('DOMContentLoaded', () => {
       db.style.display = 'inline-block';
       showToast('edit-opened');
     } else {
-      document.body.contentEditable = "false";
+      if (modelTable) modelTable.contentEditable = "false";
+      if (detailedTable) detailedTable.contentEditable = "false";
+      
       if (editState) editState.style.display = 'inline';
       if (closeState) closeState.style.display = 'none';
       eb.style.background = '#2a4cd0';
@@ -648,12 +645,15 @@ document.addEventListener('DOMContentLoaded', () => {
   ub.addEventListener('click', () => {
     if (undoStack.length > 0) {
       const prev = undoStack.pop();
-      document.body.innerHTML = prev;
-      // After restoring, we need to re-bind since innerHTML was replaced
-      // But we can't easily re-bind. So use a simpler approach:
-      // Just reload with the restored content saved to localStorage
-      try { localStorage.setItem(STORAGE_KEY, prev); } catch(e) {}
-      location.reload();
+      if (modelTable) modelTable.innerHTML = prev.model;
+      if (detailedTable) detailedTable.innerHTML = prev.detail;
+      
+      try { 
+        localStorage.setItem(STORAGE_KEY_MODEL, prev.model); 
+        localStorage.setItem(STORAGE_KEY_DETAIL, prev.detail); 
+      } catch(e) {}
+      
+      showToast('undo');
     } else {
       showToast('no-undo');
     }
@@ -664,9 +664,9 @@ document.addEventListener('DOMContentLoaded', () => {
   // --- SAVE BUTTON (persist to localStorage) ---
   sb.addEventListener('click', () => {
     try {
-      // Take snapshot before save so we can undo the save too
       takeSnapshot();
-      localStorage.setItem(STORAGE_KEY, document.body.innerHTML);
+      if (modelTable) localStorage.setItem(STORAGE_KEY_MODEL, modelTable.innerHTML);
+      if (detailedTable) localStorage.setItem(STORAGE_KEY_DETAIL, detailedTable.innerHTML);
       showToast('saved');
     } catch (e) {
       alert("Kaydetme hatası: " + e.message);
@@ -682,13 +682,20 @@ document.addEventListener('DOMContentLoaded', () => {
     
     try {
       // Temporarily disable editing so the <a> click works as a real link click
-      const wasEditing = document.body.contentEditable === 'true';
-      if (wasEditing) document.body.contentEditable = 'false';
+      const wasEditing = modelTable && modelTable.contentEditable === 'true';
+      if (wasEditing) {
+        if (modelTable) modelTable.contentEditable = 'false';
+        if (detailedTable) detailedTable.contentEditable = 'false';
+      }
 
       const clonedDoc = document.documentElement.cloneNode(true);
 
+      const cModelTable = clonedDoc.querySelector('#model-status-matrix');
+      const cDetailTable = clonedDoc.querySelector('#detailed-test-table');
+      if (cModelTable) cModelTable.removeAttribute('contenteditable');
+      if (cDetailTable) cDetailTable.removeAttribute('contenteditable');
+
       const cBody = clonedDoc.querySelector('body');
-      if (cBody) cBody.removeAttribute('contenteditable');
 
       // Reset FAB state in clone
       const cFab = clonedDoc.querySelector('#fab-container');
@@ -742,7 +749,10 @@ document.addEventListener('DOMContentLoaded', () => {
           try { URL.revokeObjectURL(a.href); } catch(e) {}
           if (a.parentNode) a.parentNode.removeChild(a);
           // Restore editing mode
-          if (wasEditing) document.body.contentEditable = 'true';
+          if (wasEditing) {
+            if (modelTable) modelTable.contentEditable = 'true';
+            if (detailedTable) detailedTable.contentEditable = 'true';
+          }
         }, 200);
       }, 50);
       
@@ -750,16 +760,10 @@ document.addEventListener('DOMContentLoaded', () => {
     } catch (e) {
       alert('İndirme hatası: ' + e.message);
       // Restore editing mode on error too
-      document.body.contentEditable = 'true';
+      if (modelTable) modelTable.contentEditable = 'true';
+      if (detailedTable) detailedTable.contentEditable = 'true';
     }
   });
-
-  // Update FAB language when setLang is called
-  const origSetLang = window.setLang;
-  window.setLang = function(lang) {
-    origSetLang(lang);
-    updateFabLang();
-  };
 });
 </script>
 </body>
